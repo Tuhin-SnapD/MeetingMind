@@ -10,7 +10,7 @@
 
 **Turn meetings, email, and chat into clear decisions and next actions.**
 
-> **Status:** local-first, bring your own API keys. Real-time transcription with local faster-whisper, structured minutes, email triage, and the Microsoft Teams and Jira integrations work today. The AssemblyAI and Deepgram clients are included but not yet wired into the streaming pipeline, and there is no automated test suite yet, so changes are verified by running the stack.
+> **Status:** local-first, bring your own API keys. Real-time transcription with local faster-whisper, structured minutes, email triage, and the Microsoft Teams and Jira integrations work today. The AssemblyAI and Deepgram clients are included but not yet wired into the streaming pipeline, and most behavior is still verified by running the stack.
 >
 > **Fastest path:** `cp backend/.env.example backend/.env`, add one AI provider key, then `docker compose up --build`. Details in [Quick start](#quick-start).
 
@@ -262,7 +262,13 @@ python -m compileall backend/app
 cd frontend && npm run build
 ```
 
-There is no test suite yet. Contributions that add tests are very welcome.
+After installing the backend dependencies, run the todo API regression tests from the project root:
+
+```bash
+(cd backend && python -m unittest discover -s tests -v)
+```
+
+These tests use in-memory SQLite and do not require provider keys.
 
 ## Documentation
 

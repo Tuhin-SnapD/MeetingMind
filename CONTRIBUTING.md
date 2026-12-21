@@ -59,7 +59,7 @@ You do not need real provider keys for most UI work. MeetingMind falls back to d
 
 ## Tests
 
-There is no test suite yet. Adding one is a valuable contribution. Suggested starting points:
+The todo API has a regression test that runs in CI. More test coverage is welcome. Suggested starting points:
 
 - Unit tests for `app/utils/user_identity.py`
 - API tests with FastAPI's `TestClient`

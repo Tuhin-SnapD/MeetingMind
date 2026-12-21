@@ -7,8 +7,8 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy import case, select
 from sqlalchemy import delete as sql_delete
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import TodoItem, get_db
@@ -70,7 +70,7 @@ async def list_todos(
         # Order by: completed status, priority (critical > high > medium > low), then order within priority
         query = query.order_by(
             TodoItem.is_completed.asc(),
-            TodoItem.priority.desc(),
+            case(PRIORITY_ORDER, value=TodoItem.priority, else_=0).desc(),
             TodoItem.order.asc(),
             TodoItem.created_at.asc(),
         )

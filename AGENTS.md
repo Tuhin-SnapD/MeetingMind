@@ -9,7 +9,7 @@ MeetingMind is a local-first meeting assistant: a FastAPI backend (`backend/`) a
 Two things are deliberately true today and must stay true in anything you write:
 
 - The streaming pipeline uses local **faster-whisper**. The AssemblyAI and Deepgram clients exist but are **not** wired into the WebSocket flow. Do not describe them as working.
-- There is no automated test suite. Do not claim one, and do not call a change verified because it compiles.
+- The automated suite currently covers todo list ordering. Do not claim broader coverage or call a change verified because it compiles.
 
 ## Setup, run
 
@@ -39,7 +39,7 @@ Most UI work needs no real provider keys: MeetingMind falls back to demo data wh
 1. Never commit keys, tokens or `.env` files. Configuration comes from the environment.
 2. Provider clients degrade gracefully: a missing key disables the feature with a clear message, never a stack trace in the UI.
 3. Keep the local-first promise: no telemetry, and no data leaving the machine except to the provider the user configured.
-4. When you add behaviour, say in the pull request how you verified it by running the stack (what you clicked, what you expected, what you saw). That is the only verification available today.
+4. When you add behaviour, say in the pull request how you verified it by running the stack (what you clicked, what you expected, what you saw). Run the relevant regression tests when they cover your change.
 5. If you add tests, say so in the README; a small honest suite beats a claim.
 
 ## Style
