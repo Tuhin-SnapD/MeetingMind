@@ -262,10 +262,11 @@ python -m compileall backend/app
 cd frontend && npm run build
 ```
 
-After installing the backend dependencies, run the todo API regression tests from the project root:
+Install the lightweight test dependencies and run the todo API regression tests from the project root:
 
 ```bash
-(cd backend && python -m unittest discover -s tests -v)
+python -m pip install -r backend/requirements-test.txt
+(cd backend && python -m pytest tests -q)
 ```
 
 These tests use in-memory SQLite and do not require provider keys.
