@@ -7,7 +7,7 @@ import logging
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import or_, select
+from sqlalchemy import Text, cast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import MeetingSession, TodoItem, get_db
@@ -74,94 +74,126 @@ async def search(
 
         # Search in Meeting Sessions
         try:
-            meetings_query = (
-                select(MeetingSession)
-                .where(
-                    or_(
-                        MeetingSession.title.ilike(f"%{q}%"),
-                        MeetingSession.transcript.ilike(f"%{q}%"),
-                        MeetingSession.full_transcript.ilike(f"%{q}%"),
-                    )
-                )
-                .limit(limit)
+            text_columns = (
+                MeetingSession.title,
+                MeetingSession.transcript,
+                MeetingSession.full_transcript,
             )
+            json_columns = (
+                MeetingSession.mom,
+                MeetingSession.faqs,
+                MeetingSession.email_draft,
+                MeetingSession.risks,
+            )
+            candidates = [column.icontains(search_term, autoescape=True) for column in text_columns]
+            # A text cast is a portable prefilter, but serialized JSON can escape
+            # non-ASCII or quoted text. For such queries, inspect populated fields
+            # in Python instead of dropping matches during SQL filtering.
+            if json.dumps(search_term)[1:-1] == search_term:
+                candidates.extend(
+                    cast(column, Text).icontains(search_term, autoescape=True)
+                    for column in json_columns
+                )
+            else:
+                candidates.extend(column.is_not(None) for column in json_columns)
 
-            meetings_result = await db.execute(meetings_query)
-            meetings = meetings_result.scalars().all()
+            # Fetch in batches and apply the result limit only after checking real
+            # values: a JSON key alone can match the SQL prefilter.
+            meetings_query = (
+                select(MeetingSession).where(or_(*candidates)).execution_options(yield_per=limit)
+            )
+            meetings = await db.stream_scalars(meetings_query)
+            try:
+                async for meeting in meetings:
+                    # Check all text fields for matches
+                    searchable_text = f"{meeting.title or ''} {meeting.transcript or ''} {meeting.full_transcript or ''}"
 
-            for meeting in meetings:
-                # Check all text fields for matches
-                searchable_text = f"{meeting.title or ''} {meeting.transcript or ''} {meeting.full_transcript or ''}"
-
-                # Check JSON fields
-                if meeting.mom:
-                    try:
-                        mom_data = (
-                            json.loads(meeting.mom) if isinstance(meeting.mom, str) else meeting.mom
-                        )
-                        if isinstance(mom_data, dict):
-                            # Extract text from MOM structure
-                            summary = mom_data.get("summary", "")
-                            key_points = " ".join(mom_data.get("key_points", []))
-                            decisions = " ".join(
-                                [
-                                    d.get("decision", "")
-                                    for d in mom_data.get("decisions", [])
-                                    if isinstance(d, dict)
-                                ]
+                    # Check JSON fields
+                    if meeting.mom:
+                        try:
+                            mom_data = (
+                                json.loads(meeting.mom)
+                                if isinstance(meeting.mom, str)
+                                else meeting.mom
                             )
-                            action_items = " ".join(
-                                [
-                                    a.get("task", "")
-                                    for a in mom_data.get("action_items", [])
-                                    if isinstance(a, dict)
-                                ]
+                            if isinstance(mom_data, dict):
+                                # Extract text from MOM structure
+                                summary = mom_data.get("summary", "")
+                                key_points = " ".join(mom_data.get("key_points", []))
+                                decisions = " ".join(
+                                    [
+                                        d.get("decision", "")
+                                        for d in mom_data.get("decisions", [])
+                                        if isinstance(d, dict)
+                                    ]
+                                )
+                                action_items = " ".join(
+                                    [
+                                        a.get("task", "")
+                                        for a in mom_data.get("action_items", [])
+                                        if isinstance(a, dict)
+                                    ]
+                                )
+                                searchable_text += (
+                                    f" {summary} {key_points} {decisions} {action_items}"
+                                )
+                        except Exception as e:
+                            logger.debug(f"Error parsing MOM JSON: {e}")
+                            pass
+
+                    if meeting.faqs:
+                        try:
+                            faqs_data = (
+                                json.loads(meeting.faqs)
+                                if isinstance(meeting.faqs, str)
+                                else meeting.faqs
                             )
-                            searchable_text += f" {summary} {key_points} {decisions} {action_items}"
-                    except Exception as e:
-                        logger.debug(f"Error parsing MOM JSON: {e}")
-                        pass
+                            if isinstance(faqs_data, list):
+                                # Extract text from FAQs
+                                faq_text = " ".join(
+                                    [
+                                        f"{faq.get('question', '')} {faq.get('answer', '')}"
+                                        for faq in faqs_data
+                                        if isinstance(faq, dict)
+                                    ]
+                                )
+                                searchable_text += f" {faq_text}"
+                        except Exception as e:
+                            logger.debug(f"Error parsing FAQs JSON: {e}")
+                            pass
 
-                if meeting.faqs:
-                    try:
-                        faqs_data = (
-                            json.loads(meeting.faqs)
-                            if isinstance(meeting.faqs, str)
-                            else meeting.faqs
+                    if isinstance(meeting.email_draft, dict):
+                        subject = meeting.email_draft.get("subject") or ""
+                        body = meeting.email_draft.get("body") or ""
+                        searchable_text += f" {subject} {body}"
+                    if isinstance(meeting.risks, list):
+                        searchable_text += " " + " ".join(
+                            risk for risk in meeting.risks if isinstance(risk, str)
                         )
-                        if isinstance(faqs_data, list):
-                            # Extract text from FAQs
-                            faq_text = " ".join(
-                                [
-                                    f"{faq.get('question', '')} {faq.get('answer', '')}"
-                                    for faq in faqs_data
-                                    if isinstance(faq, dict)
-                                ]
+
+                    if search_term in searchable_text.lower():
+                        snippet = highlight_snippet(
+                            meeting.full_transcript or meeting.transcript or meeting.title or "", q
+                        )
+
+                        results.append(
+                            SearchResultItem(
+                                type="meeting",
+                                id=meeting.id,
+                                title=meeting.title or "Untitled Meeting",
+                                snippet=snippet,
+                                metadata={
+                                    "started_at": meeting.started_at.isoformat()
+                                    if meeting.started_at
+                                    else None,
+                                    "is_active": meeting.is_active,
+                                },
                             )
-                            searchable_text += f" {faq_text}"
-                    except Exception as e:
-                        logger.debug(f"Error parsing FAQs JSON: {e}")
-                        pass
-
-                if search_term in searchable_text.lower():
-                    snippet = highlight_snippet(
-                        meeting.full_transcript or meeting.transcript or meeting.title or "", q
-                    )
-
-                    results.append(
-                        SearchResultItem(
-                            type="meeting",
-                            id=meeting.id,
-                            title=meeting.title or "Untitled Meeting",
-                            snippet=snippet,
-                            metadata={
-                                "started_at": meeting.started_at.isoformat()
-                                if meeting.started_at
-                                else None,
-                                "is_active": meeting.is_active,
-                            },
                         )
-                    )
+                        if len(results) == limit:
+                            break
+            finally:
+                await meetings.close()
         except Exception as e:
             logger.warning(f"Error searching meetings: {e}")
 
