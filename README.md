@@ -55,7 +55,7 @@ It is designed to run locally, keep your credentials on your machine, and stay o
 - Todo management with priorities, drag-and-drop ordering, and source tracking
 - AI assistant with context across meetings, email, Teams, and todos
 - Daily digest, smart notifications, and deadline-risk prediction
-- Global and semantic search
+- Global and semantic search, including meeting minutes, FAQs, draft email text, and risks
 
 ### Integrations
 - OpenAI and AWS Bedrock (with an optional ensemble mode)
@@ -262,7 +262,7 @@ python -m compileall backend/app
 cd frontend && npm run build
 ```
 
-Install the lightweight test dependencies and run the todo API regression tests from the project root:
+Install the lightweight test dependencies and run the todo and global search API regression tests from the project root:
 
 ```bash
 python -m pip install -r backend/requirements-test.txt
