@@ -70,6 +70,9 @@ async def search(
     """
     try:
         search_term = normalize_search_term(q)
+        if not search_term:
+            return SearchResponse(query=q, total_results=0, results=[])
+
         results: List[SearchResultItem] = []
 
         # Search in Meeting Sessions
@@ -201,7 +204,12 @@ async def search(
         try:
             todos_query = (
                 select(TodoItem)
-                .where(or_(TodoItem.title.ilike(f"%{q}%"), TodoItem.description.ilike(f"%{q}%")))
+                .where(
+                    or_(
+                        TodoItem.title.icontains(search_term, autoescape=True),
+                        TodoItem.description.icontains(search_term, autoescape=True),
+                    )
+                )
                 .limit(limit)
             )
 

@@ -1,18 +1,19 @@
 """Global search API regressions with real SQLite and no external services."""
 
 import unittest
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from unittest.mock import patch
 
 from app.api.search import email_integration, router, teams_integration
-from app.database import Base, MeetingSession, get_db
+from app.database import Base, MeetingSession, TodoItem, get_db
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 
 class SearchTests(unittest.TestCase):
-    def test_search_matches_meeting_text_and_structured_fields(self):
+    @contextmanager
+    def search_client(self):
         engine = create_async_engine("sqlite+aiosqlite://")
         make_session = async_sessionmaker(engine)
 
@@ -46,6 +47,10 @@ class SearchTests(unittest.TestCase):
                             ),
                             MeetingSession(id="risk", title="Risk", risks=["CaféRisk"]),
                             MeetingSession(id="text", title="PlainTextKeyword"),
+                            MeetingSession(id="percent", title="Progress 25%"),
+                            MeetingSession(id="phase", title="project_phase"),
+                            TodoItem(id=1, title="Progress 25%"),
+                            TodoItem(id=2, title="Planning", description="project_phase"),
                         ]
                     )
                 yield
@@ -60,11 +65,19 @@ class SearchTests(unittest.TestCase):
         app.include_router(router, prefix="/api/search")
         app.dependency_overrides[get_db] = test_db
 
+        messages = [
+            {"id": "percent", "subject": "Progress 25%"},
+            {"id": "phase", "subject": "project_phase"},
+        ]
         with (
-            patch.object(email_integration, "get_outlook_inbox", return_value=[]),
-            patch.object(teams_integration, "get_chats", return_value=[]),
+            patch.object(email_integration, "get_outlook_inbox", return_value=messages),
+            patch.object(teams_integration, "get_chats", return_value=messages),
             TestClient(app) as client,
         ):
+            yield client
+
+    def test_search_matches_meeting_text_and_structured_fields(self):
+        with self.search_client() as client:
             for term, expected_id in (
                 ("minuteskeyword", "minutes"),
                 ("faqkeyword", "faq"),
@@ -82,3 +95,31 @@ class SearchTests(unittest.TestCase):
                     )
                     if expected_id in {"minutes", "faq", "draft", "risk"}:
                         self.assertEqual(results[0]["snippet"], results[0]["title"])
+
+    def test_whitespace_only_returns_no_results(self):
+        with self.search_client() as client:
+            response = client.get("/api/search/", params={"q": " "})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json(), {"query": " ", "total_results": 0, "results": []})
+            email_integration.get_outlook_inbox.assert_not_awaited()
+            teams_integration.get_chats.assert_not_awaited()
+
+    def test_search_uses_the_same_literal_term_across_all_sources(self):
+        with self.search_client() as client:
+            for term, item_id, todo_id in (
+                ("%", "percent", "1"),
+                ("_", "phase", "2"),
+                ("  PHASE  ", "phase", "2"),
+            ):
+                with self.subTest(term=term):
+                    response = client.get("/api/search/", params={"q": term})
+                    self.assertEqual(response.status_code, 200, response.text)
+                    self.assertCountEqual(
+                        [(hit["type"], hit["id"]) for hit in response.json()["results"]],
+                        [
+                            ("meeting", item_id),
+                            ("todo", todo_id),
+                            ("email", item_id),
+                            ("teams", item_id),
+                        ],
+                    )
