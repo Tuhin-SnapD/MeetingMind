@@ -65,13 +65,25 @@ class SearchTests(unittest.TestCase):
         app.include_router(router, prefix="/api/search")
         app.dependency_overrides[get_db] = test_db
 
-        messages = [
+        emails = [
             {"id": "percent", "subject": "Progress 25%"},
             {"id": "phase", "subject": "project_phase"},
         ]
+        chats = {
+            "messages": [
+                {
+                    "chat_id": "chat",
+                    "message_id": "percent",
+                    "content": "Progress 25%",
+                    "sender": "Project team",
+                    "sent_at": "2026-01-01T10:00:00Z",
+                },
+                {"chat_id": "chat", "message_id": "phase", "content": "project_phase"},
+            ]
+        }
         with (
-            patch.object(email_integration, "get_outlook_inbox", return_value=messages),
-            patch.object(teams_integration, "get_chats", return_value=messages),
+            patch.object(email_integration, "get_outlook_inbox", return_value=emails),
+            patch.object(teams_integration, "get_chats", return_value=chats),
             TestClient(app) as client,
         ):
             yield client
@@ -123,3 +135,14 @@ class SearchTests(unittest.TestCase):
                             ("teams", item_id),
                         ],
                     )
+
+    def test_teams_search_preserves_message_details(self):
+        with self.search_client() as client:
+            response = client.get("/api/search/", params={"q": "25%"})
+            self.assertEqual(response.status_code, 200, response.text)
+            teams = [hit for hit in response.json()["results"] if hit["type"] == "teams"]
+            self.assertEqual(len(teams), 1)
+            self.assertEqual(teams[0]["id"], "percent")
+            self.assertEqual(teams[0]["snippet"], "Progress 25%")
+            self.assertEqual(teams[0]["metadata"]["from"], "Project team")
+            self.assertEqual(teams[0]["metadata"]["createdDateTime"], "2026-01-01T10:00:00Z")

@@ -269,32 +269,20 @@ async def search(
 
         # Search in Teams Messages (from teams integration)
         try:
-            teams_messages = await teams_integration.get_chats(max_results=100)
+            chats = await teams_integration.get_chats(max_results=100)
 
-            for message in teams_messages:
-                message_text = f"{message.get('subject', '')} {message.get('body', {}).get('content', '') if isinstance(message.get('body'), dict) else message.get('body', '')}"
-
-                if search_term in message_text.lower():
-                    snippet = highlight_snippet(
-                        message.get("body", {}).get("content", "")
-                        if isinstance(message.get("body"), dict)
-                        else message.get("body", "") or message.get("subject", ""),
-                        q,
-                    )
-
+            for message in chats.get("messages", []):
+                content = message.get("content") or ""
+                if search_term in content.lower():
                     results.append(
                         SearchResultItem(
                             type="teams",
-                            id=message.get("id", ""),
-                            title=message.get("subject") or message.get("topic") or "Teams Message",
-                            snippet=snippet,
+                            id=message.get("message_id") or "",
+                            title="Teams Message",
+                            snippet=highlight_snippet(content, q),
                             metadata={
-                                "from": message.get("from", {})
-                                .get("user", {})
-                                .get("displayName", "")
-                                if isinstance(message.get("from"), dict)
-                                else "",
-                                "createdDateTime": message.get("createdDateTime"),
+                                "from": message.get("sender") or "",
+                                "createdDateTime": message.get("sent_at"),
                             },
                         )
                     )
