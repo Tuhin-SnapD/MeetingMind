@@ -6,6 +6,7 @@ import asyncio
 import logging
 import os
 import re
+from html.parser import HTMLParser
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -14,6 +15,45 @@ from dotenv import load_dotenv
 load_dotenv()
 
 logger = logging.getLogger(__name__)
+
+
+class _ChatTextParser(HTMLParser):
+    """Keep inline words together and separate blocks in Teams HTML."""
+
+    _blocks = {"br", "div", "li", "p", "td", "tr"}
+
+    def __init__(self):
+        super().__init__()
+        self.parts: List[str] = []
+        self.hidden = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in {"script", "style"}:
+            self.hidden = True
+        elif tag in self._blocks:
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag):
+        if tag in {"script", "style"}:
+            self.hidden = False
+        elif tag in self._blocks:
+            self.parts.append(" ")
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.parts.append(data)
+
+
+def chat_message_text(message: Dict[str, Any]) -> str:
+    """Extract searchable text without interpreting literal tags in plain messages."""
+    content = message.get("content") or ""
+    if message.get("content_type") != "html":
+        return content
+    parser = _ChatTextParser()
+    parser.feed(content)
+    parser.close()
+    return " ".join("".join(parser.parts).split())
+
 
 # Import the token getter - avoid circular import by importing at function level
 
@@ -323,6 +363,7 @@ class TeamsIntegration:
                                 # Otherwise, mark as unread if it's in the most recent unread_count messages
                                 is_read = is_from_self or (idx >= unread_count)
 
+                                body = msg.get("body") or {}
                                 chat_messages.append(
                                     {
                                         "chat_id": chat_id,
@@ -330,7 +371,8 @@ class TeamsIntegration:
                                         "sender": msg.get("from", {})
                                         .get("user", {})
                                         .get("displayName", ""),
-                                        "content": msg.get("body", {}).get("content", ""),
+                                        "content": body.get("content", ""),
+                                        "content_type": body.get("contentType", "text"),
                                         "sent_at": msg.get("createdDateTime"),
                                         "is_read": is_read,
                                     }
