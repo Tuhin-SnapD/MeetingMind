@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import MeetingSession, TodoItem, get_db
 from app.integrations.email_integration import EmailIntegration
-from app.integrations.teams_integration import TeamsIntegration
+from app.integrations.teams_integration import TeamsIntegration, chat_message_text
 from app.models.schemas import SearchResponse, SearchResultItem
 
 logger = logging.getLogger(__name__)
@@ -271,8 +271,9 @@ async def search(
         try:
             chats = await teams_integration.get_chats(max_results=100)
 
-            for message in chats.get("messages", []):
-                content = message.get("content") or ""
+            messages = [] if chats.get("is_dummy_data") else chats.get("messages", [])
+            for message in messages:
+                content = chat_message_text(message)
                 if search_term in content.lower():
                     results.append(
                         SearchResultItem(

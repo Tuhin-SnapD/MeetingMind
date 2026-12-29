@@ -269,7 +269,9 @@ python -m pip install -r backend/requirements-test.txt
 (cd backend && python -m pytest tests -q)
 ```
 
-These tests use in-memory SQLite and do not require provider keys. The global search tests check that meetings, todos, emails, and Teams messages match the same trimmed, case-insensitive text. A whitespace-only query returns no results, and `%` and `_` match literal characters. The tests also check that Teams results keep the message ID, snippet, sender, and timestamp.
+These tests use in-memory SQLite and do not require provider keys. The global search tests check that meetings, todos, emails, and Teams messages match the same trimmed, case-insensitive text. A whitespace-only query returns no results, and `%` and `_` match literal characters.
+
+The Teams cases check that search excludes demo messages, uses the visible text of HTML messages for matching and snippets, and preserves literal text such as `<tag>` in plain messages. They also check the message ID, sender, and timestamp.
 
 ## Documentation
 

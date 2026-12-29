@@ -146,3 +146,46 @@ class SearchTests(unittest.TestCase):
             self.assertEqual(teams[0]["snippet"], "Progress 25%")
             self.assertEqual(teams[0]["metadata"]["from"], "Project team")
             self.assertEqual(teams[0]["metadata"]["createdDateTime"], "2026-01-01T10:00:00Z")
+
+    def test_teams_demo_messages_are_not_search_results(self):
+        with self.search_client() as client:
+            teams_integration.get_chats.return_value["is_dummy_data"] = True
+            response = client.get("/api/search/", params={"q": "25%"})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertCountEqual(
+                [hit["type"] for hit in response.json()["results"]], ["meeting", "todo", "email"]
+            )
+
+    def test_teams_search_matches_visible_html_and_preserves_plain_text(self):
+        with self.search_client() as client:
+            teams_integration.get_chats.return_value["messages"] = [
+                {
+                    "message_id": "html",
+                    "content_type": "html",
+                    "content": '<p class="hidden_label">Budget &amp; <b>plan</b></p>',
+                },
+                {
+                    "message_id": "text",
+                    "content_type": "text",
+                    "content": "Use <tag> &amp; keep it",
+                },
+                {
+                    "message_id": "lines",
+                    "content_type": "html",
+                    "content": (
+                        "<style>.hidden_label { color: red }</style>"
+                        '<div title="a > b">Next&nbsp;steps<br>to<strong>day</strong></div>'
+                    ),
+                },
+            ]
+            for term, expected in (
+                ("budget & plan", [("html", "Budget & plan")]),
+                ("hidden_label", []),
+                ("<tag>", [("text", "Use <tag> &amp; keep it")]),
+                ("next steps today", [("lines", "Next steps today")]),
+            ):
+                with self.subTest(term=term):
+                    response = client.get("/api/search/", params={"q": term})
+                    self.assertEqual(response.status_code, 200, response.text)
+                    hits = response.json()["results"]
+                    self.assertEqual([(hit["id"], hit["snippet"]) for hit in hits], expected)
